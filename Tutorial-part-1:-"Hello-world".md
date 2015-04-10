@@ -1,5 +1,3 @@
-## Tutorial Part 1: "Hello world"
-
 Before we look at the details of the API, let's look at building and running programs that use the library.
 
 Here's a toy "hello world" program that uses the library to synthetize a call to `printf` and uses it to write a message to `stdout`.
