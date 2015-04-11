@@ -13,8 +13,7 @@ open Gccjit
      greet (const char *name)
      {
         printf ("hello %s\n", name);
-     }
-*)
+     } *)
 let create_code ctx =
   let void_type = get_type ctx Void in
   let const_char_ptr_type = get_type ctx Const_char_ptr in
@@ -46,10 +45,10 @@ let () =
 
   (* Now call the generated function: *)
   greet "world";
-  flush stdout
+  flush stdout;
 
-  (* release (ctxt); *)
-  (* result_release (result); *)
+  release (ctxt);
+  result_release (result)
 ```
 Copy the above to `tut01_hello_world.ml`.
 
