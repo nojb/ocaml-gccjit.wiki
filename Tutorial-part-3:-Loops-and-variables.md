@@ -40,7 +40,7 @@ As before, we open the `Gccjit` module and make a `Gccjit.context`.
 open Gccjit
 
 let test () =
-  let ctx = acquire () in
+  let ctx = acquire_context () in
 ```
 
 The function works with the C `int` type:
@@ -316,7 +316,7 @@ let create_code ctx =
 let () =
   try
     (* Get a "context" object for working with the library. *)
-    let ctx = acquire () in
+    let ctx = acquire_context () in
 
     (* Set some options on the context.
        Let's see the code being generated, in assembler form. *)
