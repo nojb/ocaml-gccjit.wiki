@@ -32,7 +32,7 @@ int loop_test (int n)
 
 Here's what the final control flow graph will look like:
 
-![](https://github.com/nojb/ocaml-gccjit/blob/master/tutorial/tut03_sum_of_squares.png)
+![](https://github.com/nojb/ocaml-gccjit/blob/master/tutorial/sum_of_squares.png)
 
 As before, we open the `Gccjit` module and make a `Gccjit.context`.
 
@@ -253,7 +253,7 @@ $ dot -Tpng /tmp/sum-of-squares.dot -o /tmp/sum-of-squares.png
 or use a viewer (on OS X you can install one with `brew install --with-app
 graphviz`).
 
-![](https://github.com/nojb/ocaml-gccjit/blob/master/tutorial/tut03_sum_of_squares.png)
+![](https://github.com/nojb/ocaml-gccjit/blob/master/tutorial/sum_of_squares.png)
 
 ### Full example
 
