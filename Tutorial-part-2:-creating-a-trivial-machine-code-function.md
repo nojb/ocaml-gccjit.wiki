@@ -15,70 +15,36 @@ open Gccjit
 
 All state associated with compilation is associated with a `Gccjit.context`.
 
-Create one using `Gccjit.acquire_context ()`:
+Create one using `Gccjit.Context.create ()`:
 
 ```ocaml
-let ctx = acquire_context ()
+let ctx = Context.create ()
 ```
 The JIT library has a system of types.  It is statically-typed: every expression is of a specific type, fixed at compile-time.  In our example, all of the expressions are of the C `int` type, so let's obtain this from the context, as a `Gccjit.type_`, using `Gccjit.get_standard_type`:
 
 ```ocaml
-let int_type = get_stanard_type ctx Int
+let int_type = Type.(get ctx Int)
 ```
 `Gccjit.type_` is an example of a *contextual* object: every entity in the API is associated with a `Gccjit.context`.
 
-Memory management is easy: all such *contextual* objects are automatically cleaned up for you when the context is released, using `Gccjit.release_context`:
+Memory management is easy: all such *contextual* objects are automatically cleaned up for you when the context is released, using `Gccjit.Context.release`:
 
 ```ocaml
-Gccjit.release_context ctx
+Context.release ctx
 ```
 
 so you don't need to manually track and cleanup all objects, just the contexts.
 
-Although the API is C-based, there is a form of subtyping, which looks like this:
-```ocaml
-Gccjit.object_
-  Gccjit.location
-  Gccjit.type_
-    Gccjit.struct_
-  Gccjit.field
-  Gccjit.function_
-  Gccjit.block
-  Gccjit.rvalue
-    Gccjit.lvalue
-      Gccjit.param
-```
-
-You can upcast a subtype to a parent type by using the `(:>)` operator.  For example,
-
-```ocaml
-let obj = (int_type :> Gccjit.object_)
-```
-
-One thing you can do with any `Gccjit.object_` is to ask it for a human-readable description, using `Gccjit.get_debug_string`:
-
-```ocaml
-Printf.printf "obj: %s\n%!" (Gccjit.get_debug_string obj)
-```
-
-giving this text on `stdout`:
-
-```
-obj: int
-```
-
-This is invaluable in debugging. [**NOTE** In this particular case the upcasting was not necessary.]
-
 Let's create the function.  To do so, we first need to construct its single parameter, specifying its type and giving it a name, using `Gccjit.new_param`:
 
 ```ocaml
-let param_i = Gccjit.new_param ctx int_type "i"
+let param_i = Param.create ctx int_type "i"
 ```
 
 Now we can create the function, using `Gccjit.new_function`:
 
 ```ocaml
-let func = new_function ctx Exported int_type "square" [ param_i ]
+let func = Function.create ctx Function.Exported int_type "square" [ param_i ]
 ```
 
 To define the code within the function, we must create basic blocks containing statements.
@@ -88,21 +54,21 @@ Every basic block contains a list of statements, eventually terminated by a stat
 Our function has no control-flow, so we just need one basic block:
 
 ```ocaml
-let block = new_block func ()
+let block = Block.create func
 ```
 
 Our basic block is relatively simple: it immediately terminates by returning the value of an expression.
 
-We can build the expression using `Gccjit.new_binary_op`:
+We can build the expression using `Gccjit.RValue.binary_op`:
 
 ```ocaml
-let expr = new_binary_op ctx Mult int_type param_i param_i
+let expr = RValue.binary_op ctx Mult int_type (RValue.param param_i) (RValue.param param_i)
 ```
 
-A `Gccjit.rvalue` is another example of a subtype of `Gccjit.object_`.  As before we can print it with `Gccjit.get_debug_string`.
+As before we can print `expr` with `Gccjit.RValue.to_string`.
 
 ```ocaml
-Printf.printf "expr: %s\n" (Gccjit.get_debug_string expr)
+Printf.printf "expr: %s\n" (RValue.to_string expr)
 ```
 
 giving this output:
@@ -114,13 +80,13 @@ expr: i * i
 Creating the expression in itself doesn't do anything; we have to add this expression to a statement within the block.  In this case, we use it to build a return statement, which terminates the basic block:
 
 ```ocaml
-end_with_return block expr
+Block.return block expr
 ```
 
-Ok, we've populated the context.  We can now compile using `Gccjit.compile`:
+Ok, we've populated the context.  We can now compile using `Gccjit.Context.compile`:
 
 ```ocaml
-let result = compile ctx
+let result = Context.compile ctx
 ```
 
 and get a `Gccjit.result`.
@@ -128,13 +94,13 @@ and get a `Gccjit.result`.
 At this point we're done with the context; we can release it:
 
 ```ocaml
-release_context ctx
+Context.release ctx
 ```
 
-We can now use `Gccjit.get_code` to look up a specific machine code routine within the result, in this case, the function we created above.
+We can now use `Gccjit.Result.code` to look up a specific machine code routine within the result, in this case, the function we created above.
 
 ```ocaml
-let square = get_code result "square" Ctypes.(int @-> returning int)
+let square = Result.code result "square" Ctypes.(int @-> returning int)
 ```
 
 We can now call it:
@@ -149,7 +115,7 @@ result: 25
 Once we're done with the code, we can release the result:
 
 ```
-release_result result
+Result.release result
 ```
 
 We can't call `square` anymore once we've released `result`.
@@ -172,8 +138,8 @@ To get more information on what's going on, you can set debugging flags on the c
 Setting `Dump_initial_gimple` will dump a C-like representation to `stderr` when you compile (GCC's *GIMPLE* representation):
 
 ```ocaml
-set_option Dump_initial_gimple true;
-let result = compile ctx in
+Context.set_option ctx Context.Dump_initial_gimple true;
+let result = Context.compile ctx in
 ```
 ```c
 square (signed int i)
@@ -188,8 +154,8 @@ square (signed int i)
 We can see the generated machine code in assembler form (on `stderr`) by setting `Dump_generated_code` on the context before compiling:
 
 ```ocaml
-set_option Dump_generated_code true;
-let result = compile ctx in
+Context.set_option ctx Context.Dump_generated_code true;
+let result = Context.compile ctx in
 ```
 ```asm
 	.text
@@ -260,10 +226,10 @@ LEFDE1:
 	.subsections_via_symbols
 ```
 
-By default, no optimizations are performed, the equivalent of GCC's `-O0` option.  We can turn things up to e.g. `-O3` by calling `Gccjit.set_option` with `Optimization_level`.
+By default, no optimizations are performed, the equivalent of GCC's `-O0` option.  We can turn things up to e.g. `-O3` by calling `Gccjit.Context.set_option` with `Context.Optimization_level`.
 
 ```ocaml
-set_option ctx Optimization_level 3
+Context.set_option ctx Context.Optimization_level 3
 ```
 ```asm
 	.section __TEXT,__text_cold,regular,pure_instructions
@@ -336,38 +302,33 @@ let create_code ctx =
         return i * i;
       }
   *)
-  let int_type = get_standard_type ctx Int in
-  let param_i = new_param ctx int_type "i" in
-  let func = new_function ctx Exported int_type "square" [ param_i ] in
-
-  let block = new_block func () in
-
-  let expr = new_binary_op ctx Mult int_type param_i param_i in
-
-  end_with_return block expr
+  let param_i = Param.create ctx Type.(get ctx Int) "i" in
+  let func = Function.create ctx Function.Exported Type.(get ctx Int) "square" [ param_i ] in
+  let block = Block.create func in
+  let expr = RValue.binary_op ctx Mult Type.(get ctx Int) (RValue.param param_i) (RValue.param param_i) in
+  Block.return block expr
 
 let () =
-  (* Get a "context" object for working with the library. *)
-  let ctx = acquire_context () in
+  let ctx = Context.create () in
 
   (* Set some options on the context.
      Let's see the code being generated, in assembler form.  *)
-  set_option ctx Dump_generated_code false;
+  Context.set_option ctx Context.Dump_generated_code true;
 
   (* Populate the context. *)
   create_code ctx;
 
   (* Compile the code. *)
-  let result = compile ctx in
+  let result = Context.compile ctx in
 
   (* We're done with the context; we can release it: *)
-  release_context ctx;
+  Context.release ctx;
 
   (* Extract the generated code from "result". *)
-  let square = get_code result "square" Ctypes.(int @-> returning int) in
+  let square = Result.code result "square" Ctypes.(int @-> returning int) in
   Printf.printf "result: %d%!\n" (square 5);
 
-  release_result result
+  Result.release result
 ```
 
 Building and running it:
