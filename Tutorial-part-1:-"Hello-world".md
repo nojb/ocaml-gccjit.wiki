@@ -15,7 +15,7 @@ open Gccjit
         printf ("hello %s\n", name);
      } *)
 let create_code ctx =
-  let void_type = Type.get ctx ctx Void in
+  let void_type = Type.get ctx Void in
   let const_char_ptr_type = Type.get ctx Const_char_ptr in
   let param_name = Param.create ctx const_char_ptr_type "name" in
   let func = Function.create ctx Function.Exported void_type "greet" [ param_name ] in
