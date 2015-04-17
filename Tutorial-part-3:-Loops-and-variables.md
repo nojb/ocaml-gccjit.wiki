@@ -40,21 +40,21 @@ As before, we open the `Gccjit` module and make a `Gccjit.context`.
 open Gccjit
 
 let test () =
-  let ctx = acquire_context () in
+  let ctx = Context.create () in
 ```
 
 The function works with the C `int` type:
 
 ```ocaml
-let the_type = get_standard_type ctx Int in
+let the_type = Type.(get ctx Int) in
 let return_type = the_type in
 ```
 
 Let's build the function:
 
 ```ocaml
-let param_n = new_param ctx the_type "n" in
-let func = new_function ctx Exported return_type "loop_test" [ param_n ] in
+let param_n = Param.create ctx the_type "n" in
+let func = Function.create ctx Function.Exported return_type "loop_test" [ param_n ] in
 ```
 
 ### Expressions: lvalues and rvalues
@@ -87,7 +87,7 @@ it into the `LVALUE_A`.
 So far the only expressions we've seen are `i * i`:
 
 ```ocaml
-let expr = new_binary_op ctx Mult int_type param_i param_i in
+let expr = RValue.binary_op ctx Mult int_type (RValue.param param_i) (RValue.param param_i) in
 ```
 
 which is a `Gccjit.rvalue`, and the various function parameters: `param_i` and
@@ -96,12 +96,12 @@ in turn of `Gccjit.rvalue`): we can both read from and write to function
 parameters within the body of a function.
 
 Our new example has a couple of local variables.  We create them by calling
-`Gccjit.new_local`, supplying a type and a name:
+`Gccjit.Function.local`, supplying a type and a name:
 
 ```ocaml
 (* Build locals *)
-let local_i = new_local func the_type "i" in
-let sum = new_local func the_type "sum" in
+let local_i = Function.local func the_type "i" in
+let sum = Function.local func the_type "sum" in
 ```
 
 These are instances of `Gccjit.lvalue` -- they can be read from and written to.
@@ -128,10 +128,10 @@ control flow.  In this case, we need 4 blocks:
 so we create these as `Gccjit.block` instances within the `Gccjit.function_`:
 
 ```ocaml
-let b_initial = new_block fn ~name:"initial" () in
-let b_loop_cond = new_block fn ~name:"loop_cond" () in
-let b_loop_body = new_block fn ~name:"loop_body" () in
-let b_after_loop = new_block fn ~nmae:"after_loop" () in
+let b_initial = Block.create ~name:"initial" fn in
+let b_loop_cond = Block.create ~name:"loop_cond" fn in
+let b_loop_body = Block.create ~name:"loop_body" fn in
+let b_after_loop = Block.create ~nmae:"after_loop" fn in
 ```
 
 We now populate each block with statements.
@@ -143,14 +143,14 @@ value `0` for the relevant type for the right-hand side of the assignment:
 
 ```ocaml
 (* sum = 0; *)
-add_assignment b_initial sum (zero ctx the_type);
-add_assignment b_initial i (zero ctx the_type);
+Block.assign b_initial sum (RValue.zero ctx the_type);
+Block.assign b_initial i (RValue.zero ctx the_type);
 ```
 
 We can the terminate the entry block by jumping to the conditional:
 
 ```ocaml
-end_with_jump b_initial b_loop_cond;
+Block.jump b_initial b_loop_cond;
 ```
 
 The conditional block is equivalent to the line `while (i < n)` from our C
@@ -161,7 +161,7 @@ comparison of `i` and `n`.  We build the comparison using
 
 ```ocaml
 (* (i >= n) *)
-let guard = new_comparison ctx Ge local_i param_n in
+let guard = RValue.comparison ctx Ge (RValue.lvalue local_i) (RValue.param param_n) in
 ```
 
 and can then use this to add `b_loop_cond`'s sole statement, via `Gccjit.end_with_conditional`:
@@ -172,7 +172,7 @@ and can then use this to add `b_loop_cond`'s sole statement, via `Gccjit.end_wit
       goto after_loop;
     else
       goto loop_body; *)
-end_with_conditional b_loop_cond guard
+Block.cond_jump b_loop_cond guard
   b_after_loop (* on true *)
   b_loop_body; (* on false *)
 ```
@@ -184,7 +184,8 @@ modified "in-place".  We use `Gccjit.add_assignment_op` to handle these
 operations:
 
 ```ocaml
-add_assignment_op b_loop_body sum Plus (new_binary_op ctx Mult the_type local_i local_i)
+Block.assign_op b_loop_body sum Plus
+  (RValue.binary_op ctx Mult the_type (RValue.lvalue local_i) (RValue.lvalue local_i))
 ```
 
 The `i++` can be thought of as `i += 1`, and can thus be handled in a similar
@@ -193,16 +194,16 @@ for the right-hand side of the assignment.
 
 ```ocaml
 (* i++ *)
-add_assignment_op b_loop_body local_i Plus (one ctx the_type)
+Block.assign_op b_loop_body local_i Plus (RValue.one ctx the_type)
 ```
 
 **NOTE:** For numeric constants other than `0` and `1`, we could use
-`Gccjit.new_rvalue_from_int` and `Gccjit.new_rvalue_from_double`.
+`Gccjit.RValue.int` and `Gccjit.RValue.double`.
 
 The loop body completes by jumping back to the conditional:
 
 ```ocaml
-end_with_jump b_loop_body b_loop_cond;
+Block.jump b_loop_body b_loop_cond;
 ```
 
 Finally, we populate the `b_after_loop` block, reached when the loop conditional
@@ -215,7 +216,7 @@ return sum;
 so the block is just one statement:
 
 ```ocaml
-end_with_return b_after_loop local_sum;
+Block.return b_after_loop local_sum;
 ```
 
 **NOTE:** You can intermingle block creation with statement creation, but given
@@ -226,8 +227,8 @@ We've finished populating the function.  As before, we can compile it to machine
 code:
 
 ```ocaml
-let result = compile ctx in
-let loop_test = get_code result Ctypes.(int @-> returning int) in
+let result = Context.compile ctx in
+let loop_test = Result.code result Ctypes.(int @-> returning int) in
 Printf.printf "result: %d\n%!" (loop_test 10)
 ```
 ```
@@ -239,7 +240,7 @@ result: 285
 You can see the control flow graph of a function using `Gccjit.dump_to_dot`:
 
 ```ocaml
-dump_to_dot func "/tmp/sum-of-squares.dot"
+Function.dump_dot func "/tmp/sum-of-squares.dot"
 ```
 
 giving a `.dot` file in GraphViz format.
@@ -277,65 +278,64 @@ let create_code ctx =
       return sum;
    *)
 
-  let the_type = get_standard_type ctx Int in
-  let return_type = the_type in
-  let n = new_param ctx the_type "n" in
-  let func = new_function ctx Exported return_type "loop_test" [ n ] in
+  let n = Param.create ctx Type.(get ctx Int) "n" in
+  let func = Function.create ctx Function.Exported Type.(get ctx Int) "loop_test" [ n ] in
 
   (* Build locals:  *)
-  let i = new_local func the_type "i" in
-  let sum = new_local func the_type "sum" in
+  let i = Function.local func Type.(get ctx Int) "i" in
+  let sum = Function.local func Type.(get ctx Int) "sum" in
 
-  let b_initial = new_block func ~name:"initial" () in
-  let b_loop_cond = new_block func ~name:"loop_cond" () in
-  let b_loop_body = new_block func ~name:"loop_body" () in
-  let b_after_loop = new_block func ~name:"after_loop" () in
+  let b_initial = Block.create ~name:"initial" func in
+  let b_loop_cond = Block.create ~name:"loop_cond" func in
+  let b_loop_body = Block.create ~name:"loop_body" func in
+  let b_after_loop = Block.create ~name:"after_loop" func in
 
   (* sum = 0; *)
-  add_assignment b_initial sum (zero ctx the_type);
+  Block.assign b_initial sum (RValue.zero ctx Type.(get ctx Int));
 
   (* i = 0; *)
-  add_assignment b_initial i (zero ctx the_type);
+  Block.assign b_initial i (RValue.zero ctx Type.(get ctx Int));
 
-  end_with_jump b_initial b_loop_cond;
+  Block.jump b_initial b_loop_cond;
 
   (* if (i >= n) *)
-  end_with_conditional b_loop_cond (new_comparison ctx Ge i n) b_after_loop b_loop_body;
+  Block.cond_jump b_loop_cond (RValue.comparison ctx Ge (RValue.lvalue i) (RValue.param n))
+    b_after_loop b_loop_body;
 
   (* sum += i * i *)
-  add_assignment_op b_loop_body sum Plus (new_binary_op ctx Mult the_type i i);
+  Block.assign_op b_loop_body sum Plus
+    (RValue.binary_op ctx Mult Type.(get ctx Int) (RValue.lvalue i) (RValue.lvalue i));
 
   (* i++ *)
-  add_assignment_op b_loop_body i Plus (one ctx the_type);
+  Block.assign_op b_loop_body i Plus (RValue.one ctx Type.(get ctx Int));
 
-  end_with_jump b_loop_body b_loop_cond;
+  Block.jump b_loop_body b_loop_cond;
 
   (* return sum *)
-  end_with_return b_after_loop sum
+  Block.return b_after_loop (RValue.lvalue sum)
 
 let () =
-  try
-    (* Get a "context" object for working with the library. *)
-    let ctx = acquire_context () in
+  let ctx = Context.create () in
 
-    (* Set some options on the context.
-       Let's see the code being generated, in assembler form. *)
-    set_option ctx Dump_generated_code false;
+  (* Set some options on the context.  Let's see the code being generated, in
+     assembler form. *)
+  Context.set_option ctx Context.Dump_generated_code true;
 
-    (* Populate the context. *)
-    create_code ctx;
+  (* Populate the context. *)
+  create_code ctx;
 
-    (* Compile the code. *)
-    let result = compile ctx in
+  (* Compile the code. *)
+  let result = Context.compile ctx in
 
-    (* Extract the generated code from "result". *)
-    let loop_test = get_code result "loop_test" Ctypes.(int @-> returning int) in
+  (* Extract the generated code from "result". *)
+  let loop_test = Result.code result "loop_test" Ctypes.(int @-> returning int) in
 
-    (* Run the generated code. *)
-    let v = loop_test 10 in
-    Printf.printf "loop_test returned: %d\n%!" v
-  with
-  | Error _ -> exit 1
+  (* Run the generated code. *)
+  let v = loop_test 10 in
+  Printf.printf "loop_test returned: %d\n%!" v;
+
+  Context.release ctx;
+  Result.release result
 ```
 
 Building and running it:
