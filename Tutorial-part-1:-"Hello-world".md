@@ -15,8 +15,8 @@ open Gccjit
         printf ("hello %s\n", name);
      } *)
 let create_code ctx =
-  let void_type = Type.get ctx Void in
-  let const_char_ptr_type = Type.get ctx Const_char_ptr in
+  let void_type = Type.(get ctx Void) in
+  let const_char_ptr_type = Type.(get ctx Const_char_ptr) in
   let param_name = Param.create ctx const_char_ptr_type "name" in
   let func = Function.create ctx Function.Exported void_type "greet" [ param_name ] in
   let param_format = Param.create ctx const_char_ptr_type "format" in
@@ -24,7 +24,7 @@ let create_code ctx =
     Function.create ctx ~variadic:true Function.Imported (Type.get ctx Int) "printf" [ param_format ]
   in
   let hello = RValue.string_literal ctx "hello %s\n" in
-  let block = Block func in
+  let block = Block.create func in
   Block.eval block (RValue.call ctx printf_func [ hello; RValue.param param_name ]);
   Block.return_void block
 
